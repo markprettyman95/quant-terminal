@@ -1,102 +1,99 @@
-# qtt — quantitative trading terminal
+# Quant Terminal
 
-A personal quant trading terminal for macOS. This repo currently implements the
-**data client layer**; the engine and dashboard layers build on top of it.
+A personal quantitative trading terminal for macOS: Python engines behind a
+native SwiftUI glass dashboard.
 
 ```
-Data Sources ─▶ Data Client ─▶ Engines ─▶ Mac Dashboard
-                   ▲ you are here
+Data Sources ─▶ Data Client ─▶ Engines ─▶ FastAPI (localhost) ─▶ SwiftUI app
+ Polygon/yF      normalize      pricing…     JSON contract        liquid glass
 ```
 
-## Design rule
+Two hard layering rules, enforced by the module boundaries:
 
-**Only the data layer touches a vendor API.** Polygon and yFinance payloads are
-normalized into the immutable types in [`qtt.data.schema`](src/qtt/data/schema.py)
-(`Quote`, `OptionContract`, `OptionChain`, `Bar`, `Trade`, `Greeks`). Every engine
-above — pricing, vol-arb, fundamentals, signals, risk — consumes only those types
-and never sees a vendor field name.
+1. **Only the data layer touches a vendor API.** Polygon and yFinance payloads
+   are normalized into immutable types ([`qtt.data.schema`](src/qtt/data/schema.py))
+   before anything else sees them.
+2. **The UI never touches Python internals.** The SwiftUI app speaks a JSON
+   contract over localhost ([`qtt/server`](src/qtt/server/server.py) ↔
+   [`TerminalKit`](macapp/Sources/TerminalKit/Models.swift)).
+
+## Quickstart
+
+```bash
+# 1. Python engines (one-time)
+python3.10 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env          # optional: add your Polygon key; blank = yfinance
+
+# 2. Run the backend
+make backend                  # FastAPI on 127.0.0.1:8756
+
+# 3. Build & launch the Mac app (separate terminal)
+make app && open dist/QuantTerminal.app
+```
+
+No Xcode required — `scripts/build_app.sh` compiles with the CommandLineTools
+`swiftc` and assembles the bundle by hand. (`macapp/Package.swift` also works
+from a full Xcode install.)
+
+## The app
+
+Five sections, all glass (`NSVisualEffectView` behind-window vibrancy +
+`.ultraThinMaterial` panels — the liquid-glass look, working back to macOS 13):
+
+- **Overview** — live watchlist: streaming tick prices, 45-day sparklines.
+- **Options Chain** — straddle-layout chain with IV/Δ/OI, ATM highlighting,
+  ITM shading.
+- **Strategies** — 14 classic presets (covered call → iron condor → PMCC) as
+  cards with schematic payoff diagrams; click through for legs, risk profile,
+  and breakevens.
+- **Charts** — candlesticks with toggleable overlays (SMA/EMA/Bollinger/VWAP)
+  plus an RSI/MACD/ATR pane, crosshair readout. All indicator math computed
+  from scratch in [`qtt.engines.indicators`](src/qtt/engines/indicators.py).
+- **Glossary** — 30 searchable terms. Every esoteric label in the app (greeks,
+  IV rank, skew…) is clickable anywhere and pops a definition with formula and
+  cross-links.
 
 ## Layout
 
 ```
 src/qtt/
-├── config.py                     # env / .env settings, provider selection
-├── errors.py                     # QttError hierarchy
-├── data/
-│   ├── schema.py                 # the normalized schema (the contract)
-│   ├── provider.py               # MarketDataProvider / TickStream protocols
-│   ├── factory.py                # build a provider/stream from settings
-│   ├── polygon/
-│   │   ├── rest.py               # REST: chains, quotes, aggregates
-│   │   ├── stream.py             # WebSocket: live trades/quotes/aggs
-│   │   └── _parsing.py           # pure raw-JSON → schema mappers (unit-tested)
-│   └── providers/
-│       └── yfinance_provider.py  # dev fallback (REST + polling pseudo-stream)
-└── engines/                      # pricing engine next (BSM, IV, greeks)
+├── config.py                  # .env settings, provider selection
+├── glossary.py                # clickable-term registry
+├── data/                      # ONLY layer that touches vendor APIs
+│   ├── schema.py              # normalized types (the contract)
+│   ├── polygon/               # REST + WebSocket clients (hand-written)
+│   └── providers/             # yfinance dev fallback
+├── engines/
+│   ├── indicators.py          # SMA/EMA/BB/VWAP/RSI/MACD/ATR, from scratch
+│   └── strategies.py          # 14 strategy presets (legs, risk, anchors)
+└── server/                    # FastAPI: REST + /ws/ticks bridge for the UI
+macapp/
+├── Sources/TerminalKit/       # Codable models, API client, WS client, payoff math
+├── Sources/QuantTerminal/     # SwiftUI app (glass theme + 5 views)
+└── Sources/qtt-smoke/         # headless contract check against a live server
 ```
 
-## Setup
+## Verify
 
 ```bash
-python3.10 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env            # then put your Polygon key in .env (optional)
+make check                        # ruff + mypy + pytest (46 tests, network-free)
+make backend                      # then, in another shell:
+./macapp/.build/qtt-smoke AAPL    # Swift↔Python contract check, live data
 ```
 
-With **no key**, everything runs on the yFinance fallback — good for dev.
+## Data connectors
 
-## Usage
-
-```python
-from datetime import date
-from qtt.data import create_provider
-
-provider = create_provider()                 # Polygon if keyed, else yfinance
-quote = provider.get_quote("AAPL")
-exps  = provider.get_expirations("AAPL")
-chain = provider.get_option_chain("AAPL", expiration=exps[0])
-print(provider.name, quote.last, len(chain), "contracts")
-```
-
-Live ticks (async):
-
-```python
-import asyncio
-from qtt.data import create_stream
-
-async def main():
-    stream = create_stream()
-    stream.on_trade(lambda t: print(t.symbol, t.price))
-    await stream.subscribe(["AAPL", "MSFT"])
-    await stream.run()          # reconnects with backoff until stop()
-
-asyncio.run(main())
-```
-
-End-to-end smoke demo:
-
-```bash
-python scripts/demo.py AAPL                 # quote + chain
-python scripts/demo.py AAPL --stream 15     # also stream ticks for 15s
-```
-
-## Provider notes
-
-- **Polygon free tier**: ~5 requests/min and delayed data; greeks/IV depend on
-  your options entitlement. `RateLimitError` is raised on HTTP 429.
-- **yFinance**: delayed, and provides **no greeks** — by design, those get
-  computed by the pricing engine. The "stream" is a polling simulation, not a
-  real feed.
-
-## Tests
-
-```bash
-pytest                          # network-free: normalization + factory + schema
-```
+See [docs/CONNECTORS.md](docs/CONNECTORS.md) for the full rundown (Polygon REST
+/ WebSocket entitlements, the yFinance fallback, planned FRED + fundamentals
+feeds). Short version: with no key everything runs on delayed yFinance data;
+drop `POLYGON_API_KEY` into `.env` to upgrade transparently.
 
 ## Roadmap
 
-- [x] Data client layer (Polygon REST + WS, yFinance fallback, normalized schema)
-- [ ] Pricing engine — BSM, Newton-Raphson IV, five greeks
+- [x] Data client layer — Polygon REST + WS, yFinance fallback, normalized schema
+- [x] Terminal UI — SwiftUI glass dashboard + localhost API bridge
+- [x] Strategy presets, chart overlays (from-scratch indicators), glossary
+- [ ] **Pricing engine** — BSM from scratch, Newton-Raphson IV, all five greeks
 - [ ] Vol-arb screener · fundamentals · signal aggregator · risk manager
-- [ ] Mac dashboard
+- [ ] Strategy builder: instantiate presets against live chains, model P/L
