@@ -20,6 +20,10 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
+# Swift / app bundle build products
+macapp/.build/
+dist/
+
 # Local data
 data_cache/
 *.parquet
