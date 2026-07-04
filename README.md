@@ -89,6 +89,10 @@ See [docs/CONNECTORS.md](docs/CONNECTORS.md) for the full rundown (Polygon REST
 feeds). Short version: with no key everything runs on delayed yFinance data;
 drop `POLYGON_API_KEY` into `.env` to upgrade transparently.
 
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 ## Roadmap
 
 - [x] Data client layer — Polygon REST + WS, yFinance fallback, normalized schema
