@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import date
 
 from qtt.config import load_settings
 from qtt.data import create_provider, create_stream
 from qtt.data.schema import OptionChain, OptionContract, Trade
+from qtt.engines.enrichment import enrich_chain
 
 
 def _nearest_atm(chain: OptionChain) -> OptionContract | None:
@@ -66,9 +68,13 @@ def main() -> None:
         exps = provider.get_expirations(symbol)
         print(f"{symbol} expirations: {len(exps)} found; next few: {exps[:3]}")
         if exps:
-            chain = provider.get_option_chain(symbol, expiration=exps[0])
+            # Skip 0DTE fronts: their quotes are stale/crossed and IV is noise.
+            target = next(
+                (e for e in exps if (e - date.today()).days >= 5), exps[0]
+            )
+            chain = provider.get_option_chain(symbol, expiration=target)
             print(
-                f"chain @ {exps[0]}: {len(chain)} contracts "
+                f"chain @ {target}: {len(chain)} contracts "
                 f"({len(chain.calls())} calls / {len(chain.puts())} puts), "
                 f"spot={chain.underlying_price}"
             )
@@ -79,6 +85,23 @@ def main() -> None:
                     f"bid={atm.bid} ask={atm.ask} IV={atm.implied_volatility} "
                     f"greeks={atm.greeks}"
                 )
+                enriched = enrich_chain(chain, risk_free_rate=settings.risk_free_rate)
+                match = next(
+                    (
+                        c
+                        for c in enriched.contracts
+                        if c.strike == atm.strike and c.option_type is atm.option_type
+                    ),
+                    None,
+                )
+                if match is not None and match.greeks is not None:
+                    g = match.greeks
+                    print(
+                        f"  engine (r={settings.risk_free_rate:.2%}): "
+                        f"IV={match.implied_volatility:.4f} "
+                        f"Δ={g.delta:.3f} Γ={g.gamma:.4f} Θ={g.theta:.3f}/day "
+                        f"vega={g.vega:.3f} rho={g.rho:.3f}"
+                    )
     except Exception as exc:  # noqa: BLE001
         print(f"chain failed: {exc}")
 

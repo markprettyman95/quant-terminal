@@ -5,6 +5,7 @@ import asyncio
 import math
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from qtt.config import ProviderName, Settings
@@ -140,6 +141,7 @@ def test_meta_reports_injected_provider() -> None:
     body = r.json()
     assert body["provider"] == "fake"
     assert body["has_polygon_key"] is False
+    assert body["risk_free_rate"] == 0.04
 
 
 def test_quote_roundtrip() -> None:
@@ -150,8 +152,8 @@ def test_quote_roundtrip() -> None:
     assert isinstance(body["ts"], float)
 
 
-def test_chain_serialization() -> None:
-    body = _client().get("/api/chain/AAPL?expiration=2026-07-17").json()
+def test_chain_serialization_raw() -> None:
+    body = _client().get("/api/chain/AAPL?expiration=2026-07-17&enrich=false").json()
     assert body["underlying"] == "AAPL"
     assert body["underlying_price"] == 100.0
     assert len(body["contracts"]) == 2
@@ -160,6 +162,39 @@ def test_chain_serialization() -> None:
     assert call["greeks"]["delta"] == 0.52
     assert put["greeks"] is None  # missing greeks stay explicit nulls
     assert call["expiration"] == "2026-07-17"
+
+
+def test_chain_enriched_by_default() -> None:
+    body = _client().get("/api/chain/AAPL?expiration=2026-07-17").json()
+    call, put = body["contracts"]
+    # Provider values survive enrichment untouched…
+    assert call["greeks"]["delta"] == 0.52
+    assert call["implied_volatility"] == 0.25
+    # …while the engine fills the gaps the provider left (the whole point).
+    assert put["implied_volatility"] is not None and put["implied_volatility"] > 0
+    assert put["greeks"] is not None
+    assert -1.0 < put["greeks"]["delta"] < 0.0  # a put's delta
+    assert put["greeks"]["gamma"] > 0
+
+
+def test_price_endpoint_prices_and_inverts() -> None:
+    client = _client()
+    priced = client.get(
+        "/api/price?option_type=call&s=100&k=100&t=0.5&sigma=0.2&r=0.03"
+    ).json()
+    assert priced["price"] > 0
+    assert priced["greeks"]["delta"] is not None
+
+    inverted = client.get(
+        f"/api/price?option_type=call&s=100&k=100&t=0.5&price={priced['price']}&r=0.03"
+    ).json()
+    assert inverted["implied_volatility"] == pytest.approx(0.2, abs=1e-6)
+
+    assert client.get("/api/price?option_type=call&s=100&k=100&t=0.5").status_code == 400
+    assert (
+        client.get("/api/price?option_type=call&s=100&k=100&t=0.5&price=500").status_code
+        == 400
+    )
 
 
 def test_chain_rejects_bad_expiration() -> None:

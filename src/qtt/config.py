@@ -35,6 +35,9 @@ class Settings:
     polygon_ws_url: str = "wss://socket.polygon.io/stocks"
     request_timeout: float = 10.0
     max_chain_pages: int = 25  # safety cap on options-snapshot pagination
+    # Annualized risk-free rate for BSM pricing / IV inversion. A config knob
+    # until the FRED connector lands; roughly track the 3-month T-bill.
+    risk_free_rate: float = 0.04
 
     @property
     def has_polygon_key(self) -> bool:
@@ -61,9 +64,15 @@ def load_settings(dotenv_path: str | None = None) -> Settings:
     except ValueError:
         provider = ProviderName.AUTO
 
+    try:
+        risk_free_rate = float(os.getenv("QTT_RISK_FREE_RATE", "0.04"))
+    except ValueError:
+        risk_free_rate = 0.04
+
     return Settings(
         polygon_api_key=key,
         provider=provider,
         polygon_rest_base=os.getenv("POLYGON_REST_BASE", "https://api.polygon.io"),
         polygon_ws_url=os.getenv("POLYGON_WS_URL", "wss://socket.polygon.io/stocks"),
+        risk_free_rate=risk_free_rate,
     )

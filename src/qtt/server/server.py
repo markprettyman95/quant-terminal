@@ -20,6 +20,9 @@ from qtt import __version__
 from qtt.config import Settings, load_settings
 from qtt.data.factory import create_provider, create_stream
 from qtt.data.provider import MarketDataProvider, TickStream
+from qtt.data.schema import OptionType
+from qtt.engines import pricing
+from qtt.engines.enrichment import enrich_chain
 from qtt.engines.indicators import OVERLAYS, compute_overlay
 from qtt.engines.strategies import PRESETS
 from qtt.errors import (
@@ -68,6 +71,7 @@ def create_app(
             "version": __version__,
             "provider": provider.name,
             "has_polygon_key": settings.has_polygon_key,
+            "risk_free_rate": settings.risk_free_rate,
         }
 
     # -- market data ----------------------------------------------------------
@@ -81,14 +85,57 @@ def create_app(
         return {"symbol": symbol.upper(), "expirations": [d.isoformat() for d in exps]}
 
     @app.get("/api/chain/{symbol}")
-    def get_chain(symbol: str, expiration: str | None = None) -> dict[str, Any]:
+    def get_chain(
+        symbol: str,
+        expiration: str | None = None,
+        enrich: bool = Query(True, description="fill missing IV/greeks via the BSM engine"),
+        recompute: bool = Query(False, description="engine values everywhere, ignore vendor"),
+    ) -> dict[str, Any]:
         exp: date | None = None
         if expiration:
             try:
                 exp = date.fromisoformat(expiration)
             except ValueError as exc:
                 raise HTTPException(400, f"bad expiration {expiration!r}") from exc
-        return ser.chain(provider.get_option_chain(symbol, expiration=exp))
+        chain = provider.get_option_chain(symbol, expiration=exp)
+        if enrich or recompute:
+            chain = enrich_chain(
+                chain, risk_free_rate=settings.risk_free_rate, recompute=recompute
+            )
+        return ser.chain(chain)
+
+    @app.get("/api/price")
+    def price_option(
+        option_type: str = Query(..., pattern="^(call|put)$"),
+        s: float = Query(..., gt=0, description="spot"),
+        k: float = Query(..., gt=0, description="strike"),
+        t: float = Query(..., gt=0, description="years to expiry"),
+        sigma: float | None = Query(None, gt=0, description="vol; omit with price="),
+        price: float | None = Query(None, gt=0, description="market price to invert"),
+        r: float | None = Query(None, description="rate; default from settings"),
+        q: float = Query(0.0, ge=0, description="dividend yield"),
+    ) -> dict[str, Any]:
+        """Ad-hoc pricer: give sigma to price, or a market price to invert IV.
+        Either way the response carries price, IV, and all five greeks."""
+        opt = OptionType(option_type)
+        rate = settings.risk_free_rate if r is None else r
+        if sigma is None and price is None:
+            raise HTTPException(400, "provide either sigma or price")
+        try:
+            iv = sigma if sigma is not None else pricing.implied_volatility(
+                price, opt, s, k, t, rate, q  # type: ignore[arg-type]
+            )
+            model_price = pricing.bsm_price(opt, s, k, t, rate, iv, q)
+            greeks = pricing.compute_greeks(opt, s, k, t, rate, iv, q)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {
+            "option_type": opt.value,
+            "price": model_price,
+            "implied_volatility": iv,
+            "greeks": ser.greeks(greeks),
+            "inputs": {"s": s, "k": k, "t": t, "r": rate, "q": q},
+        }
 
     @app.get("/api/bars/{symbol}")
     def get_bars(
