@@ -38,6 +38,21 @@ Task {
                 "chain       ok  \(chain.contracts.count) contracts "
                     + "(\(calls) calls) spot=\(spot)"
             )
+            // Pricing-engine proof: enriched contracts carry IV + greeks.
+            let withGreeks = chain.contracts.filter { $0.greeks?.delta != nil }.count
+            let withIV = chain.contracts.filter { $0.impliedVolatility != nil }.count
+            print("greeks      ok  \(withGreeks)/\(chain.contracts.count) contracts, IV on \(withIV)")
+            if let atm = chain.contracts
+                .filter({ $0.isCall && $0.greeks?.delta != nil })
+                .min(by: {
+                    abs($0.strike - (chain.underlyingPrice ?? 0))
+                        < abs($1.strike - (chain.underlyingPrice ?? 0))
+                }), let g = atm.greeks {
+                let iv = atm.impliedVolatility.map { String(format: "%.4f", $0) } ?? "nil"
+                let delta = g.delta.map { String(format: "%.3f", $0) } ?? "nil"
+                let theta = g.theta.map { String(format: "%.3f", $0) } ?? "nil"
+                print("atm         ok  K=\(atm.strike) IV=\(iv) Δ=\(delta) Θ=\(theta)/day")
+            }
         }
 
         // Payoff sketch sanity: iron condor should have a flat profitable middle.

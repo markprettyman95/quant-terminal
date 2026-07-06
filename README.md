@@ -82,6 +82,33 @@ make backend                      # then, in another shell:
 ./macapp/.build/qtt-smoke AAPL    # Swift↔Python contract check, live data
 ```
 
+## Pricing engine
+
+[`qtt.engines.pricing`](src/qtt/engines/pricing.py) — Black-Scholes-Merton
+implemented from scratch on stdlib `math` (no scipy): price with dividend
+yield, **all five greeks as hand-derived analytic partials**, and implied
+volatility via **Newton-Raphson** (vega-guided) inside a bracketed bisection
+safety net, validated against no-arbitrage bounds.
+
+Trust comes from four independent test angles: Hull's textbook golden values,
+put-call parity holding as an identity across a parameter grid, every greek
+matching central finite differences of our own pricer, and σ → price → σ
+round-trips recovering inputs to 1e-6.
+
+Conventions (matching mainstream chain displays): theta per calendar day,
+vega/rho per 1 point, ACT/365 with expiries anchored at the 16:00 ET close.
+[`enrichment.py`](src/qtt/engines/enrichment.py) applies the engine to live
+chains — `/api/chain` fills vendor gaps by default (`recompute=true` to trust
+only the engine), and `/api/price` prices or inverts anything ad hoc:
+
+```bash
+curl "127.0.0.1:8756/api/price?option_type=call&s=42&k=40&t=0.5&sigma=0.2&r=0.10"
+# → price 4.7594 (Hull's example), all five greeks attached
+```
+
+Set `QTT_RISK_FREE_RATE` in `.env` (default 0.04) until the FRED connector
+automates the rate.
+
 ## Data connectors
 
 See [docs/CONNECTORS.md](docs/CONNECTORS.md) for the full rundown (Polygon REST
@@ -98,6 +125,7 @@ MIT — see [LICENSE](LICENSE).
 - [x] Data client layer — Polygon REST + WS, yFinance fallback, normalized schema
 - [x] Terminal UI — SwiftUI glass dashboard + localhost API bridge
 - [x] Strategy presets, chart overlays (from-scratch indicators), glossary
-- [ ] **Pricing engine** — BSM from scratch, Newton-Raphson IV, all five greeks
-- [ ] Vol-arb screener · fundamentals · signal aggregator · risk manager
+- [x] **Pricing engine** — BSM from scratch, Newton-Raphson IV, all five greeks
+- [ ] Vol-arb screener (engine IV vs realized, skew/term anomalies)
+- [ ] Fundamentals · signal aggregator · risk manager
 - [ ] Strategy builder: instantiate presets against live chains, model P/L
