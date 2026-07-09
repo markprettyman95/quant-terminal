@@ -1,16 +1,26 @@
-// Glass design system: real NSVisualEffectView vibrancy behind the window,
-// translucent material panels above it, hierarchical (semi-transparent) icons.
+// Flight-deck design system, inspired by crew flight displays: deep-space
+// navy behind hairline ice-blue line work, uppercase tracked micro-labels,
+// big light-weight telemetry numerals. Panels are real Liquid Glass on
+// macOS 26 (Tahoe) and fall back to material blur on macOS 13–15.
 import AppKit
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(red: 0.45, green: 0.80, blue: 1.00)
-    static let up = Color(red: 0.30, green: 0.87, blue: 0.60)
-    static let down = Color(red: 1.00, green: 0.42, blue: 0.47)
-    static let amber = Color(red: 1.00, green: 0.78, blue: 0.35)
-    static let violet = Color(red: 0.72, green: 0.62, blue: 1.00)
-    static let stroke = Color.white.opacity(0.14)
-    static let textDim = Color.white.opacity(0.55)
+    // Dragon palette: ice-blue accents on deep navy.
+    static let accent = Color(red: 0.42, green: 0.78, blue: 1.00)
+    static let up = Color(red: 0.33, green: 0.89, blue: 0.63)
+    static let down = Color(red: 1.00, green: 0.44, blue: 0.48)
+    static let amber = Color(red: 1.00, green: 0.76, blue: 0.32)
+    static let violet = Color(red: 0.70, green: 0.63, blue: 1.00)
+
+    /// Primary ice-blue used for line work and structural text.
+    static let ice = Color(red: 0.73, green: 0.82, blue: 0.96)
+    static let stroke = ice.opacity(0.16)
+    static let hairline = ice.opacity(0.10)
+    static let textDim = ice.opacity(0.58)
+
+    static let bgTop = Color(red: 0.020, green: 0.045, blue: 0.110)
+    static let bgBottom = Color(red: 0.035, green: 0.028, blue: 0.120)
 
     static let overlayPalette: [Color] = [accent, amber, violet, up, down]
 
@@ -33,7 +43,27 @@ enum Theme {
     }
 }
 
-/// The liquid-glass foundation: desktop content blurs through the window.
+// MARK: - Flight typography
+
+extension View {
+    /// Uppercase tracked micro-label, the Dragon panel caption style.
+    func flightLabel(_ opacity: Double = 1.0) -> some View {
+        font(.system(size: 9.5, weight: .semibold))
+            .tracking(1.5)
+            .textCase(.uppercase)
+            .foregroundColor(Theme.textDim.opacity(opacity))
+    }
+
+    /// Big light telemetry numeral with tabular digits.
+    func telemetryValue(size: CGFloat = 26, weight: Font.Weight = .light) -> some View {
+        font(.system(size: size, weight: weight, design: .rounded))
+            .monospacedDigit()
+    }
+}
+
+// MARK: - Window plumbing
+
+/// The vibrancy foundation: desktop content blurs through the window.
 struct VisualEffectView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .underWindowBackground
     var blending: NSVisualEffectView.BlendingMode = .behindWindow
@@ -71,33 +101,54 @@ struct WindowConfigurator: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-/// Translucent panel: material blur + specular border + soft shadow.
+// MARK: - Glass panels
+
+/// Translucent panel: system Liquid Glass on macOS 26+, material blur before
+/// that. Both get the hairline ice border that carries the flight-display look.
 struct GlassPanel: ViewModifier {
-    var corner: CGFloat = 18
+    var corner: CGFloat = 14
 
     func body(content: Content) -> some View {
-        content
-            .background(
-                .ultraThinMaterial,
-                in: RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return Group {
+            if #available(macOS 26.0, *) {
+                content.glassEffect(
+                    .regular.tint(Theme.bgTop.opacity(0.42)),
+                    in: shape
+                )
+            } else {
+                content.background(.ultraThinMaterial, in: shape)
+            }
+        }
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Theme.ice.opacity(0.28), Theme.ice.opacity(0.06)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.26), .white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: .black.opacity(0.30), radius: 16, y: 7)
+        )
+        .shadow(color: .black.opacity(0.32), radius: 16, y: 7)
     }
 }
 
 extension View {
-    func glassPanel(corner: CGFloat = 18) -> some View {
+    func glassPanel(corner: CGFloat = 14) -> some View {
         modifier(GlassPanel(corner: corner))
+    }
+
+    /// Small glass surface for buttons and chips; interactive (specular
+    /// response to the pointer) on macOS 26.
+    @ViewBuilder
+    func glassChip(tint: Color = .clear, corner: CGFloat = 9) -> some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular.tint(tint).interactive(), in: shape)
+        } else {
+            background(tint.opacity(0.6), in: shape)
+                .background(.ultraThinMaterial, in: shape)
+        }
     }
 }

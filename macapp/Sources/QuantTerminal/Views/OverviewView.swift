@@ -46,36 +46,36 @@ struct WatchlistCard: View {
                 if let pct = item?.changePct {
                     Text(String(format: "%+.1f%%", pct))
                         .font(.caption.weight(.semibold))
+                        .monospacedDigit()
                         .foregroundColor(pct >= 0 ? Theme.up : Theme.down)
-                    Text("45d")
-                        .font(.caption2)
-                        .foregroundColor(Theme.textDim)
+                    Text("45d").flightLabel()
                 }
             }
 
-            Text(item?.last.map { String(format: "%.2f", $0) } ?? "—")
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(priceColor(item))
-                .animation(.easeOut(duration: 0.25), value: item?.last)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(item?.last.map { String(format: "%.2f", $0) } ?? "—")
+                    .telemetryValue(size: 30)
+                    .foregroundColor(priceColor(item))
+                    .animation(.easeOut(duration: 0.25), value: item?.last)
+                Text("USD")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.textDim)
+            }
 
             SparklineView(values: item?.spark ?? [])
                 .frame(height: 34)
                 .opacity(0.9)
 
             HStack(spacing: 8) {
-                Button("Chain") {
+                FlightButton(title: "Chain") {
                     state.symbol = symbol
                     state.section = .chain
                 }
-                Button("Chart") {
+                FlightButton(title: "Chart") {
                     state.symbol = symbol
                     state.section = .charts
                 }
             }
-            .buttonStyle(.plain)
-            .font(.caption.weight(.medium))
-            .foregroundColor(Theme.accent.opacity(0.9))
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

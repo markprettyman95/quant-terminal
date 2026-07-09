@@ -129,6 +129,60 @@ struct FlowChips: View {
 
 // MARK: - Small widgets
 
+/// Console-style command button: uppercase micro text in a hairline outline,
+/// interactive glass under the pointer on macOS 26.
+struct FlightButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(1.3)
+                .textCase(.uppercase)
+                .foregroundColor(Theme.accent.opacity(hovering ? 1.0 : 0.85))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassChip(tint: Theme.accent.opacity(hovering ? 0.14 : 0.05), corner: 7)
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(Theme.accent.opacity(hovering ? 0.55 : 0.30))
+        )
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+}
+
+/// Dragon-style readout: micro-label over a big light numeral with a small
+/// unit suffix — the "7.69 km/s" pattern from crew flight displays.
+struct TelemetryReadout: View {
+    let label: String
+    let value: String
+    var unit: String?
+    var color: Color = .white
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).flightLabel()
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .telemetryValue(size: 20, weight: .regular)
+                    .foregroundColor(color)
+                if let unit {
+                    Text(unit)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Theme.textDim)
+                }
+            }
+        }
+    }
+}
+
 struct DirectionChip: View {
     let direction: String
 
@@ -162,18 +216,19 @@ struct StatBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased())
-                .font(.caption2)
-                .tracking(0.8)
-                .foregroundColor(Theme.textDim)
+            Text(title).flightLabel()
             Text(value)
                 .font(.callout.weight(.medium))
+                .monospacedDigit()
                 .foregroundColor(color)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.ice.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.hairline)
+        )
     }
 }
 
@@ -206,17 +261,18 @@ struct ProviderBadge: View {
                     color: (state.streamConnected ? Theme.up : Theme.amber).opacity(0.8),
                     radius: 3
                 )
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(state.meta?.provider ?? "offline")
                     .font(.caption.weight(.semibold))
-                Text(state.streamConnected ? "ticks live" : "ticks idle")
-                    .font(.caption2)
-                    .foregroundColor(Theme.textDim)
+                Text(state.streamConnected ? "Ticks Live" : "Ticks Idle").flightLabel()
             }
             Spacer()
         }
         .padding(10)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.ice.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.hairline)
+        )
     }
 }
 

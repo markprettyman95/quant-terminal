@@ -38,8 +38,12 @@ from a full Xcode install.)
 
 ## The app
 
-Five sections, all glass (`NSVisualEffectView` behind-window vibrancy +
-`.ultraThinMaterial` panels — the liquid-glass look, working back to macOS 13):
+Five sections styled as a flight deck — deep-space navy behind hairline
+orbital line work, uppercase tracked micro-labels, big light telemetry
+numerals, and a Dragon-style header strip (active phase · live symbol
+readouts · downlink state · New York clock). Panels are real **Liquid Glass**
+(`glassEffect`) on macOS 26 Tahoe, falling back to `NSVisualEffectView`
+vibrancy + `.ultraThinMaterial` down to macOS 13:
 
 - **Overview** — live watchlist: streaming tick prices, 45-day sparklines.
 - **Options Chain** — straddle-layout chain with IV/Δ/OI, ATM highlighting,

@@ -5,24 +5,21 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            // Liquid-glass stack: behind-window vibrancy, a deep tint for
-            // contrast, and drifting aurora accents the panels blur over.
+            // Flight-display stack: behind-window vibrancy, deep-space navy,
+            // then hairline orbital line work the glass panels float over.
             VisualEffectView().ignoresSafeArea()
             LinearGradient(
-                colors: [
-                    Color(red: 0.03, green: 0.05, blue: 0.10).opacity(0.90),
-                    Color(red: 0.06, green: 0.03, blue: 0.12).opacity(0.86),
-                ],
+                colors: [Theme.bgTop.opacity(0.92), Theme.bgBottom.opacity(0.90)],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
-            AuroraBackground().ignoresSafeArea()
+            FlightBackdrop().ignoresSafeArea()
 
             HStack(spacing: 14) {
                 SidebarView()
                 VStack(spacing: 14) {
-                    TopBar()
+                    TelemetryBar()
                     DetailView()
                 }
             }
@@ -36,30 +33,59 @@ struct RootView: View {
     }
 }
 
-/// Soft color fields drifting behind the glass.
-struct AuroraBackground: View {
-    @State private var drift = false
+/// Dragon-style backdrop: a faint starfield, hairline orbital arcs, and a
+/// slow-breathing accent glow instead of the old aurora blobs.
+struct FlightBackdrop: View {
+    @State private var breathe = false
 
     var body: some View {
         ZStack {
+            Canvas { context, size in
+                // Deterministic starfield.
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func rand() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat((seed >> 33) & 0xFFFFFF) / CGFloat(0xFFFFFF)
+                }
+                for _ in 0..<140 {
+                    let p = CGPoint(x: rand() * size.width, y: rand() * size.height)
+                    let r = 0.4 + rand() * 0.9
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: p.x, y: p.y, width: r, height: r)),
+                        with: .color(Theme.ice.opacity(0.05 + rand() * 0.12))
+                    )
+                }
+                // Orbital arcs sweeping off the lower-right, like a ground track.
+                let focus = CGPoint(x: size.width * 1.18, y: size.height * 1.30)
+                for (i, radius) in [0.72, 0.94, 1.18].enumerated() {
+                    let path = Path(
+                        ellipseIn: CGRect(
+                            x: focus.x - size.width * radius,
+                            y: focus.y - size.width * radius,
+                            width: size.width * radius * 2,
+                            height: size.width * radius * 2
+                        )
+                    )
+                    context.stroke(
+                        path,
+                        with: .color(Theme.ice.opacity(i == 1 ? 0.10 : 0.05)),
+                        style: StrokeStyle(lineWidth: 1, dash: i == 2 ? [3, 7] : [])
+                    )
+                }
+            }
             Circle()
-                .fill(Theme.accent.opacity(0.13))
-                .frame(width: 560, height: 560)
-                .blur(radius: 110)
-                .offset(x: drift ? -220 : -140, y: drift ? -180 : -240)
-            Circle()
-                .fill(Theme.violet.opacity(0.11))
-                .frame(width: 640, height: 640)
+                .fill(Theme.accent.opacity(breathe ? 0.10 : 0.06))
+                .frame(width: 620, height: 620)
                 .blur(radius: 130)
-                .offset(x: drift ? 300 : 380, y: drift ? 240 : 160)
+                .offset(x: -240, y: -220)
             Circle()
-                .fill(Theme.up.opacity(0.07))
-                .frame(width: 460, height: 460)
-                .blur(radius: 110)
-                .offset(x: drift ? 60 : -40, y: drift ? 300 : 340)
+                .fill(Theme.violet.opacity(breathe ? 0.05 : 0.08))
+                .frame(width: 560, height: 560)
+                .blur(radius: 120)
+                .offset(x: 320, y: 260)
         }
-        .animation(.easeInOut(duration: 18).repeatForever(autoreverses: true), value: drift)
-        .onAppear { drift = true }
+        .animation(.easeInOut(duration: 16).repeatForever(autoreverses: true), value: breathe)
+        .onAppear { breathe = true }
     }
 }
 
@@ -78,10 +104,7 @@ struct SidebarView: View {
             }
             .padding(.top, 26) // clear the traffic-light window controls
 
-            Text("QUANT TERMINAL")
-                .font(.caption2)
-                .tracking(2.2)
-                .foregroundColor(Theme.textDim)
+            Text("Quant Terminal").flightLabel()
 
             Divider()
                 .overlay(Theme.stroke)
@@ -111,6 +134,11 @@ struct SidebarItem: View {
             state.section = section
         } label: {
             HStack(spacing: 10) {
+                // Phase-marker bar, lit for the active section.
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(selected ? Theme.accent : Theme.ice.opacity(0.14))
+                    .frame(width: 3, height: 16)
+                    .shadow(color: selected ? Theme.accent.opacity(0.8) : .clear, radius: 4)
                 Image(systemName: section.icon)
                     .symbolRenderingMode(.hierarchical)
                     .frame(width: 18)
@@ -120,36 +148,94 @@ struct SidebarItem: View {
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(selected ? Color.white.opacity(0.10) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(selected ? Theme.accent.opacity(0.35) : Color.clear)
-            )
             .foregroundColor(selected ? .white : Theme.textDim)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .glassChip(tint: selected ? Theme.accent.opacity(0.16) : .clear, corner: 10)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(selected ? Theme.accent.opacity(0.35) : Color.clear)
+        )
     }
 }
 
-struct TopBar: View {
+/// Dragon-style header strip: active phase on the left, live telemetry
+/// readouts for the focused symbol, stream state, and the New York clock.
+struct TelemetryBar: View {
     @EnvironmentObject private var state: AppState
     @State private var input = ""
 
+    private static let nycClock: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        return f
+    }()
+
     var body: some View {
-        HStack(spacing: 12) {
-            Text(state.section.title)
-                .font(.title2.weight(.semibold))
+        let item = state.overview[state.symbol]
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Active Phase").flightLabel()
+                Text(state.section.title)
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .frame(minWidth: 128, alignment: .leading)
+
+            TelemetryDivider()
+
+            TelemetryReadout(
+                label: state.symbol,
+                value: item?.last.map { String(format: "%.2f", $0) } ?? "—",
+                unit: "USD"
+            )
+            TelemetryReadout(
+                label: "Δ 45d",
+                value: item?.changePct.map { String(format: "%+.2f", $0) } ?? "—",
+                unit: "%",
+                color: (item?.changePct ?? 0) >= 0 ? Theme.up : Theme.down
+            )
+
+            TelemetryDivider()
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Downlink").flightLabel()
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(state.streamConnected ? Theme.up : Theme.amber)
+                        .frame(width: 6, height: 6)
+                        .shadow(
+                            color: (state.streamConnected ? Theme.up : Theme.amber)
+                                .opacity(0.9),
+                            radius: 3
+                        )
+                    Text(state.streamConnected ? "Ticks Live" : "Bars Only")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(Theme.ice)
+                }
+            }
+
             Spacer()
+
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("New York").flightLabel()
+                    Text(Self.nycClock.string(from: context.date))
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(Theme.ice)
+                }
+            }
+
+            TelemetryDivider()
+
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(Theme.textDim)
                 TextField("Symbol…", text: $input)
                     .textFieldStyle(.plain)
-                    .frame(width: 130)
+                    .frame(width: 110)
                     .onSubmit {
                         let sym = input.trimmingCharacters(in: .whitespaces).uppercased()
                         guard !sym.isEmpty else { return }
@@ -160,19 +246,20 @@ struct TopBar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(Color.white.opacity(0.06), in: Capsule())
+            .glassChip(corner: 15)
             .overlay(Capsule().strokeBorder(Theme.stroke))
-
-            Text(state.symbol)
-                .font(.headline)
-                .foregroundColor(Theme.accent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Theme.accent.opacity(0.12), in: Capsule())
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .glassPanel(corner: 14)
+        .padding(.vertical, 9)
+        .glassPanel()
+    }
+}
+
+struct TelemetryDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.hairline)
+            .frame(width: 1, height: 30)
     }
 }
 
